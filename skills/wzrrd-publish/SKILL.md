@@ -83,3 +83,26 @@ wzrrd video revoke <slug>       # watch page 404s; provider copy and original ar
 
 If `video upload` returns 403 "Video publishing is a wzrrd Pro feature", ask Joel for a Pro
 entitlement.
+
+## Agent instructions: discover and use Pro video
+
+Agents operating a signed-in wzrrd account should self-discover capability rather than assume:
+
+1. **Am I signed in?** `wzrrd auth-status` — `result.session.ok: true` with a `user` object
+   means the saved token is a live session. If not: run `wzrrd login` (device flow — a human
+   must approve in a browser once).
+2. **Am I Pro?** Probe cheaply: run `wzrrd video status probe 2>&1`. A response of
+   `video_not_found` (404) means the video API accepted your session — you are Pro. A 403 with
+   "Video publishing is a wzrrd Pro feature" means you are not; surface that message to your
+   human (entitlements are granted by Joel).
+3. **Publish:** `wzrrd video upload <file> --title "..."` — parse the final JSON for
+   `result.watchUrl` and hand that URL to your human. Use `--no-wait` if you don't need to
+   block on encoding; poll `wzrrd video status <slug>` until `workflow.run.status` is
+   `complete` when you do.
+4. **Verify like an agent:** the watch page should return HTTP 200; captions exist at
+   `https://wzrrd.sh/v/<slug>/captions.vtt` (plus `.es/.pt/.fr/.de/.ja` once translation
+   finishes). `wzrrd video trace <slug>` shows every request that touched the video.
+5. **Clean up test videos:** `wzrrd video revoke <slug>` — the page 404s and stored copies are
+   deleted. Never leave test uploads unrevoked.
+
+All command output is JSON with `next_actions` — follow those hints when unsure.
