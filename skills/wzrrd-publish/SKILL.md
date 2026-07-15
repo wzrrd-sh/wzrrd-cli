@@ -56,3 +56,30 @@ wzrrd doctor && wzrrd auth-status
 ## Return format
 
 Always give the user the live URL. If the publish was anonymous, also include the `claimUrl` and remind them it expires in 24 hours unless claimed.
+
+## Video (Pro feature)
+
+Signed-in Pros can publish videos to `https://wzrrd.sh/v/<slug>` watch pages. Publishing runs
+entirely on Cloudflare: your file lands in R2, Stream encodes it, and a durable Workflow
+transcribes it and generates subtitles in six languages (en/es/pt/fr/de/ja) automatically.
+
+```bash
+wzrrd video upload ./demo.mp4 --title "My demo"
+```
+
+- Prints live progress to stderr and finishes with a JSON receipt containing `watchUrl`.
+- `--no-wait` returns right after the upload completes; the Workflow continues in the cloud.
+- Files over the single-PUT ceiling (5 GiB) are rejected with a pointer to `sourceUrl` mode.
+- Videos are unlisted by default: the unguessable URL is the share link.
+
+Follow-ups:
+
+```bash
+wzrrd video status <slug>       # durable Workflow phase history (encode → transcribe → translate)
+wzrrd video trace <slug>        # high-cardinality event timeline (Analytics Engine)
+wzrrd video transcribe <slug>   # (re)request transcription; --force redoes it
+wzrrd video revoke <slug>       # watch page 404s; provider copy and original are deleted
+```
+
+If `video upload` returns 403 "Video publishing is a wzrrd Pro feature", ask Joel for a Pro
+entitlement.
