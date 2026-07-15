@@ -1,154 +1,108 @@
 ---
 name: wzrrd-publish
-description: Publish static Sites and signed-in Pro videos to wzrrd.sh. Use for sharing agent-built pages, demos, receipts, docs, diagrams, static artifacts, or cloud-processed video watch pages.
+description: Publish static files or directories to wzrrd.sh. Use for sharing agent-built pages, demos, receipts, docs, diagrams, or static artifacts at https://<slug>.wzrrd.sh/.
 ---
 
 # wzrrd publish
 
-Use `wzrrd` for agent-first static Site and Pro video publishing. Command results are JSON on
-stdout with `next_actions`; progress belongs on stderr.
+Use `wzrrd` to publish static files and directories to `https://<slug>.wzrrd.sh/`.
 
 Public CLI and skill distribution repo: `wzrrd-sh/wzrrd-cli`.
-Contract: `https://wzrrd.sh/openapi.json`.
-API catalog: `https://wzrrd.sh/.well-known/api-catalog`.
 
 ## Install
+
+If `wzrrd` is missing:
 
 ```bash
 curl -fsSL https://wzrrd.sh/install.sh | bash
 ```
 
-If `~/.local/bin` is not on `PATH`, add it or call `~/.local/bin/wzrrd` directly.
+If `~/.local/bin` is not on PATH, add it or call `~/.local/bin/wzrrd` directly.
 
-## Static Sites: publish first, authenticate only when needed
+## Publish immediately
 
 ```bash
 wzrrd publish --file ./site --slug demo
 ```
 
-- `--file` accepts one HTML file or a directory with root `index.html`.
-- Anonymous publishing needs no login. It is the fastest agent-safe path.
-- Anonymous Sites expire after 24 hours and are `noindex` by default.
-- Return both the live `url` and `claimUrl`. Opening `claimUrl` lets a human sign in and make
-  the Site permanent.
-- Add `--index` only when the user explicitly asks for search indexing.
-- Current anonymous limits are 5 MB total, 1 MB per file, 50 files, and 10 publishes per
-  IP per hour.
+- `--file` can be a single HTML file or a directory with `index.html` at the root.
+- Anonymous publishes work without login.
+- Anonymous publishes are ephemeral and expire after 24 hours.
+- Anonymous responses include `claimUrl`; share/open it if the user wants the URL to become permanent.
 
-Tracked projects can set `site.slug` and `publish.source` in `wzrrd.config.json`; then
-`wzrrd publish` can run without guessing flags. Schema: `https://wzrrd.sh/schema/config.json`.
-
-Authenticated Sites can be permanent or explicitly expiring:
+## Permanent publishing
 
 ```bash
-wzrrd publish --file ./site --slug demo --expires-in 7d
-wzrrd site status --slug demo
-wzrrd site set --slug demo --title "Demo" --description "Tiny preview" --indexing index
-wzrrd site set --slug demo --expires-in 7d
-wzrrd site set --slug demo --permanent
+wzrrd login
+wzrrd publish --file ./site --slug demo
 ```
 
-## Authentication without agent spin loops
+`wzrrd login` runs a device approval flow and stores a scoped agent token at `~/.config/wzrrd/auth.json`.
 
-Static anonymous publishing does not need login. Pro video and owned Site mutations do.
+## Safety defaults
 
-```bash
-wzrrd auth-status
-```
+- Published sites are `noindex` by default.
+- Only add `--index` when the user explicitly wants search indexing.
+- Prefer small static artifacts. Current anonymous limits are aggressive: 5 MB total, 1 MB per file, 50 files, 10 anonymous publishes per IP/hour.
 
-`wzrrd login` is a Better Auth device flow that requires one human browser approval **and** an
-interactive CLI process that remains alive to exchange the approved device code for a saved
-session. If `auth-status` has no live session, ask the human to run `wzrrd login` in their own
-terminal and wait for completion. Then rerun `auth-status`. An unattended run exits with
-`status: "awaiting_human_approval"`; `--no-open` does not complete or save a resumable session.
-Never loop on device approval.
+## Diagnostics
 
-## Pro video: upload and follow the cloud Workflow
-
-```bash
-wzrrd video upload ./demo.mp4 --title "My demo"
-```
-
-The CLI creates an authenticated upload session, streams the file directly to an insert-only
-presigned R2 PUT, completes verification, and follows one durable cloud Workflow through
-Stream encoding, Deepgram transcription, and subtitle generation for `en`, `es`, `pt`, `fr`,
-`de`, and `ja`.
-
-- The final JSON receipt contains `watchUrl`, `shareSlug`, and `next_actions`.
-- `--no-wait` returns after upload completion starts the Workflow.
-- The current single-PUT ceiling is 5 GiB. Larger files are rejected with `sourceUrl` guidance.
-- Videos are `unlisted` by default; the unguessable watch URL is the share link.
-- A 403 saying video publishing is a Pro feature is a real entitlement refusal. Surface it to
-  the user; do not retry or bypass it.
-
-Follow-up commands:
-
-```bash
-wzrrd video status <slug>
-wzrrd video trace <slug>
-wzrrd video transcribe <slug>
-wzrrd video transcribe --force <slug>
-wzrrd video revoke <slug>
-```
-
-- `status` returns Cloudflare Workflow runtime state plus bounded D1 phase history.
-- `trace` reconstructs the correlated Analytics Engine request timeline.
-- `transcribe --force` starts a fresh Workflow generation after terminal work.
-- `revoke` tombstones the share, deletes the provider copy and R2 original, verifies R2
-  absence, and leaves failed cleanup retryable.
-
-Verify a completed video like an agent:
-
-```bash
-curl -fsS https://wzrrd.sh/v/<slug> >/dev/null
-curl -fsS https://wzrrd.sh/v/<slug>/captions.vtt >/dev/null
-wzrrd video trace <slug>
-```
-
-Translated captions use `/v/<slug>/captions.es.vtt`, `.pt.vtt`, `.fr.vtt`, `.de.vtt`, and
-`.ja.vtt` after translation finishes. Revoke test uploads when they are no longer needed.
-
-## Raw API upload sequence
-
-Prefer the CLI because it preserves token isolation and emits useful receipts. Direct API
-clients must follow the contract exactly:
-
-1. `POST /api/videos/uploads` with the wzrrd bearer session.
-2. `PUT` the bytes to the returned top-level `uploadUrl` using only `upload.headers`. Never
-   forward the wzrrd bearer token or cookies to R2.
-3. `POST /api/videos/uploads/{shareSlug}/complete` with the wzrrd bearer session.
-4. `GET /api/videos/{shareSlug}/status` until the Workflow reaches a terminal state.
-5. `POST /api/videos/{shareSlug}/revoke` when cleanup is required.
-
-See `https://wzrrd.sh/openapi.json` for request and response schemas. Provider callbacks and
-operator-only testing routes are not normal client tools.
-
-## MCP
-
-A stateless Streamable HTTP MCP server is available at `https://wzrrd.sh/mcp`. POST carries
-JSON-RPC; GET returns 405 because there is no SSE listener; OPTIONS handles CORS preflight.
-Bearer auth is mandatory. Protected-resource metadata is at
-`https://wzrrd.sh/.well-known/oauth-protected-resource`; pass the same wzrrd bearer credential
-used by the HTTP API. Its OpenAPI-derived tools are `listSites`,
-`publishSite`, `createVideoUpload`, `getVideoStatus`, `transcribeVideo`, and `revokeVideo`.
-Pro enforcement is unchanged. Local files cannot cross the remote MCP boundary, so use the CLI
-for local video upload or provide a public `sourceUrl` through MCP.
-
-## Organization Profiles
-
-```bash
-wzrrd org profile status
-wzrrd org profile enable --handle my-handle
-wzrrd site profile --slug demo --listed true
-```
-
-Profiles are explicit and opt-in. Public routes are `https://wzrrd.sh/@my-handle` and
-`https://wzrrd.sh/@my-handle/feed.json`.
-
-## Diagnose
+Before debugging, run:
 
 ```bash
 wzrrd doctor && wzrrd auth-status
 ```
 
-Check the root app, wildcard router, API/auth state, and saved session before guessing.
+## Return format
+
+Always give the user the live URL. If the publish was anonymous, also include the `claimUrl` and remind them it expires in 24 hours unless claimed.
+
+## Video (Pro feature)
+
+Signed-in Pros can publish videos to `https://wzrrd.sh/v/<slug>` watch pages. Publishing runs
+entirely on Cloudflare: your file lands in R2, Stream encodes it, and a durable Workflow
+transcribes it and generates subtitles in six languages (en/es/pt/fr/de/ja) automatically.
+
+```bash
+wzrrd video upload ./demo.mp4 --title "My demo"
+```
+
+- Prints live progress to stderr and finishes with a JSON receipt containing `watchUrl`.
+- `--no-wait` returns right after the upload completes; the Workflow continues in the cloud.
+- Files over the single-PUT ceiling (5 GiB) are rejected with a pointer to `sourceUrl` mode.
+- Videos are unlisted by default: the unguessable URL is the share link.
+
+Follow-ups:
+
+```bash
+wzrrd video status <slug>       # durable Workflow phase history (encode → transcribe → translate)
+wzrrd video trace <slug>        # high-cardinality event timeline (Analytics Engine)
+wzrrd video transcribe <slug>   # (re)request transcription; --force redoes it
+wzrrd video revoke <slug>       # watch page 404s; provider copy and original are deleted
+```
+
+If `video upload` returns 403 "Video publishing is a wzrrd Pro feature", ask Joel for a Pro
+entitlement.
+
+## Agent instructions: discover and use Pro video
+
+Agents operating a signed-in wzrrd account should self-discover capability rather than assume:
+
+1. **Am I signed in?** `wzrrd auth-status` — `result.session.ok: true` with a `user` object
+   means the saved token is a live session. If not: run `wzrrd login` (device flow — a human
+   must approve in a browser once).
+2. **Am I Pro?** Probe cheaply: run `wzrrd video status probe 2>&1`. A response of
+   `video_not_found` (404) means the video API accepted your session — you are Pro. A 403 with
+   "Video publishing is a wzrrd Pro feature" means you are not; surface that message to your
+   human (entitlements are granted by Joel).
+3. **Publish:** `wzrrd video upload <file> --title "..."` — parse the final JSON for
+   `result.watchUrl` and hand that URL to your human. Use `--no-wait` if you don't need to
+   block on encoding; poll `wzrrd video status <slug>` until `workflow.run.status` is
+   `complete` when you do.
+4. **Verify like an agent:** the watch page should return HTTP 200; captions exist at
+   `https://wzrrd.sh/v/<slug>/captions.vtt` (plus `.es/.pt/.fr/.de/.ja` once translation
+   finishes). `wzrrd video trace <slug>` shows every request that touched the video.
+5. **Clean up test videos:** `wzrrd video revoke <slug>` — the page 404s and stored copies are
+   deleted. Never leave test uploads unrevoked.
+
+All command output is JSON with `next_actions` — follow those hints when unsure.
