@@ -31,6 +31,10 @@ wzrrd publish --file ./site --slug demo
 - Anonymous Sites expire after 24 hours and are `noindex` by default.
 - Return both the live `url` and `claimUrl`. Opening `claimUrl` lets a human sign in and make
   the Site permanent.
+- Only its publisher can publish again over an anonymous Site. The CLI does this for you with the
+  token it saved in `~/.config/wzrrd/claims.json`; over HTTP, send the `token` from its `claimUrl`
+  as `claimToken`. The claim link stays the same. Without the token the publish is refused with
+  `claim_token_required`: claim the Site or pick another slug.
 - Add `--index` only when the user explicitly asks for search indexing.
 - Current anonymous limits are 5 MB total, 1 MB per file, 50 files, and 10 publishes per
   IP per hour.
@@ -47,6 +51,24 @@ wzrrd site set --slug demo --title "Demo" --description "Tiny preview" --indexin
 wzrrd site set --slug demo --expires-in 7d
 wzrrd site set --slug demo --permanent
 ```
+
+### YouTube, Vimeo, Mux, maps and other embeds
+
+Published pages run in a sandbox, and iframes inside a sandboxed page can't play video. Embeds work only on
+permanent or `--expires-in` Sites published from Joel's wzrrd account. On anonymous, claimed and other accounts'
+Sites, link to the video instead.
+
+- A normal `<iframe src="https://...">` in the HTML needs nothing extra. Neither does an inline script that loads the
+  YouTube or Vimeo player.
+- If a separate `.js` file creates the iframe, add `<meta name="wzrrd-embeds" content="allow">` to the page's `<head>`.
+- A page with embeds can't load scripts from a CDN. Bundle them into the Site.
+- Escape any outside text (transcripts, comments, scraped titles) on a page with embeds. A script injected there runs
+  with the page's full rights.
+- Use a fresh, specific slug for a new page with embeds. wzrrd has no record of who used an address before December 29, 2026.
+- Embeds never work at an address someone else has published to, or one used for a `publish-url` copy. The publish
+  result then shows `"sharedAddress": true`; pick a new slug.
+- A page published before December 29, 2026 needs one republish before its embeds work.
+- After publishing, check the page: `curl -sI <url> | grep x-wzrrd-sandbox` should end in `-embeds`.
 
 ## Authentication without agent spin loops
 
